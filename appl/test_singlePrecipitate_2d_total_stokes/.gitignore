@@ -1,0 +1,7 @@
+*.pvd 
+*.vtu
+*.csv*
+*.output
+*.input
+pseudo3D_stokes
+

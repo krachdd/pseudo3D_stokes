@@ -78,20 +78,12 @@ public:
     {
         relHeight_ = relHeights;
     }
-    void setrelHeightGrads(const std::shared_ptr<const std::vector<Scalar>>& relHeightGradsX,
-                           const std::shared_ptr<const std::vector<Scalar>>& relHeightGradsY)
-    {
-        relHeightGradX_ = relHeightGradsX;
-        relHeightGradY_ = relHeightGradsY;
-    }
 
 private:
     Scalar extrusionFactor_;
     Scalar preExtrusionFactor_;
     Scalar maxHeight_;
     std::shared_ptr<const std::vector<Scalar>> relHeight_;
-    std::shared_ptr<const std::vector<Scalar>> relHeightGradX_;
-    std::shared_ptr<const std::vector<Scalar>> relHeightGradY_;
 };
 
 } // end namespace Dumux

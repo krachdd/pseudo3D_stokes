@@ -45,13 +45,16 @@ public:
     DofToEIdxMapper()
     { }
 
-    IndexType neighboringElementIdx(const SubControlVolume& scv) const
+    // the map stores int with -1 as "no element" sentinel; returning the
+    // (unsigned) grid index type would make sign checks at the call sites
+    // silently always false
+    int neighboringElementIdx(const SubControlVolume& scv) const
     {
         const auto& indices = dofToScvIdxMap_[scv.dofIndex()];
-        return (indices[0] == scv.elementIndex()) ? indices[1] : indices[0];
+        return (indices[0] == static_cast<int>(scv.elementIndex())) ? indices[1] : indices[0];
     }
 
-    IndexType firstElementIndex(IndexType dofIndex) const
+    int firstElementIndex(IndexType dofIndex) const
     {
         return dofToScvIdxMap_[dofIndex][0];
     }

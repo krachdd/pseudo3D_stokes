@@ -282,7 +282,7 @@ public:
         const Scalar w = this->gridGeometry().bBoxMax()[1];
         const Scalar L = this->gridGeometry().bBoxMax()[0];
         if (verticalFlow_)
-            return mu/ ((deltaP_/w) * (L*h) );//TODO I think deltaP_ should be divided by w instead of L
+            return mu/ ((deltaP_/w) * (L*h) );
         else
             return mu/ ((deltaP_/L) * (w*h) );
     }
@@ -350,21 +350,27 @@ private:
     bool isInlet_(const GlobalPosition& globalPos) const
     {
         const auto flowDir = flowDirection_();
-        return globalPos[flowDir] < eps_;
+        return globalPos[flowDir] < this->gridGeometry().bBoxMin()[flowDir] + eps_(flowDir);
     }
 
     bool isOutlet_(const GlobalPosition& globalPos) const
     {
         const auto flowDir = flowDirection_();
-        return globalPos[flowDir] > this->gridGeometry().bBoxMax()[flowDir] - eps_;
+        return globalPos[flowDir] > this->gridGeometry().bBoxMax()[flowDir] - eps_(flowDir);
     }
-    
+
 
     int flowDirection_() const
     { return (verticalFlow_ ? 1 : 0);}
 
+    // tolerance relative to the domain extent: an absolute tolerance
+    // misclassifies boundary positions once it approaches the cell size
+    Scalar eps_(int dir) const
+    {
+        return 1e-6*(this->gridGeometry().bBoxMax()[dir] - this->gridGeometry().bBoxMin()[dir]);
+    }
+
     bool verticalFlow_;
-    static constexpr Scalar eps_=1e-6;
     Scalar deltaP_;
     Scalar gradP_;
     Scalar pRef_;

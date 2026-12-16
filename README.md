@@ -7,7 +7,7 @@
 
 This module aims to assist researchers in planning, improving, or interpreting microfluidic experiments through numerical simulations based on the Stokes equations in an easy and intuitive way. It uses `.pgm` files as input to create numerical grids. These `.pgm` files should include 8 bit grayscale values referring to the relative height of a microfluidic cell, which can be created from microscopy images of a microfluidic experiment using suitable image processing procedures.
 
-Based on the `.pgm` files, the `python` module `localdrag` ( [git](https://git.iws.uni-stuttgart.de/krachdd/localdrag), [DaRUS](https://doi.org/10.18419/darus-4313) ) should be used to create the suitable drag prefactor fields `lambda1` and `lambda2`. For further details, refer to our publication [**A Novel Geometry-Informed Drag Term Formulation for Pseudo-3D Stokes Simulations with Varying Apertures**](https://doi.org/10.1016/j.advwatres.2024.104860).
+Based on the `.pgm` files, the `python` module `localdrag` ( [git](https://github.com/krachdd/localdrag), [DaRUS](https://doi.org/10.18419/darus-4313) ) should be used to create the suitable drag prefactor fields `lambda1` and `lambda2`. For further details, refer to our publication [**A Novel Geometry-Informed Drag Term Formulation for Pseudo-3D Stokes Simulations with Varying Apertures**](https://doi.org/10.1016/j.advwatres.2024.104860).
 
 ## How to Install
 
@@ -18,9 +18,9 @@ In addition to DuMu<sup>x</sup> and the Dune core modules, the Dune module `subg
 Next, clone the **Pseudo-3D-Stokes Module for Varying Apertures** into the DuMu<sup>x</sup> installation directory with the following command:
 ```bash
 # with https 
-git clone --recurse-submodules https://git.iws.uni-stuttgart.de/krachdd/pseudo3D_stokes.git
+git clone --recurse-submodules https://github.com/krachdd/pseudo3D_stokes.git
 # with ssh key
-git clone --recurse-submodules git@git.iws.uni-stuttgart.de:krachdd/pseudo3D_stokes.git
+git clone --recurse-submodules git@github.com:krachdd/pseudo3D_stokes.git
 ```
 `localdrag` is included via die `--recurse-submodules` flag as a submodule and cloned into the folder `preprocessing`. Please check for python requirements in `cat pseudo3D_stokes/preprocessing/localdrag/requirements.txt`. 
 Checkout main branch and add the `localdrag` module's directory to the path directory list using `PYTHONPATH`
@@ -46,11 +46,11 @@ The ctests can be executed to make sure everything has been installed properly:
 cd pseudo3D_stokes/build-cmake/appl/
 # make executable
 make pseudo3D_stokes
-# run all 8 tests
-ctest all
+# run all 18 tests
+ctest
 ```
 ## How to run simulations
-To start, it is recommended to run the prepared test case **test_singlePrecipitate_2d_total**. This folder contains `.pgm` files representing a domain with a semispherical precipitate at the center. The varying grayscale values in these files represent the apertures of the microfluidic cell (0: no aperture; 255: maximum aperture). Additionally, for each `.pgm` file, there are two `.txt` files with the prefixes `lambda1` and `lambda2`, which include the local drag terms for each grid point. These drag terms are calculated using the preprocessing `python` module [`localdrag`](https://git.iws.uni-stuttgart.de/krachdd/localdrag), based on the `.pgm` files. Further details about the preprocessing step can be found in the [`localdrag` module documentation](https://git.iws.uni-stuttgart.de/krachdd/localdrag/-/blob/faa44b05c1296d94a6f2fedc9752105ab20ef511/README.md).
+To start, it is recommended to run the prepared test cases **test_singlePrecipitate_2d_total_stokes** and **test_singlePrecipitate_2d_total_brinkmanVA**. These folders contain `.pgm` files representing a domain with a semispherical precipitate at the center. The varying grayscale values in these files represent the apertures of the microfluidic cell (0: no aperture; 255: maximum aperture). Additionally, for each `.pgm` file, there are two `.txt` files with the prefixes `lambda1` and `lambda2`, which include the local drag terms for each grid point. These drag terms are calculated using the preprocessing `python` module [`localdrag`](https://github.com/krachdd/localdrag), based on the `.pgm` files. Further details about the preprocessing step can be found in the [`localdrag` module documentation](https://github.com/krachdd/localdrag/blob/faa44b05c1296d94a6f2fedc9752105ab20ef511/README.md).
 In order to run the test case, you need to first change to the correct directory, and build the executable - analogously to the last step in the *How to install*: 
 ```bash
 cd pseudo3D_stokes/build-cmake/appl/
@@ -74,9 +74,37 @@ paraview test_singlePrecipitate_2d_total/*.pvd&
 
 If you want to run simulations with your own geometries, follow these steps:
 
-1.  **Create a new directory** containing your `.pgm` files along with the corresponding lambda files. These lambda files can be generated using the preprocessing `python` module [`localdrag`](https://git.iws.uni-stuttgart.de/krachdd/localdrag).
+1.  **Create a new directory** containing your `.pgm` files along with the corresponding lambda files. These lambda files can be generated using the preprocessing `python` module [`localdrag`](https://github.com/krachdd/localdrag).
     
 2.  **Run the simulations** by adjusting the input parameters in [runStokesGeneric.py](appl/runStokesGeneric.py) or better using [run_simulations.sh](appl/run_simulations.sh) after configuring it for your new setup.
+
+## Running without lambda files (in-solver height-averaged drag)
+
+The height-averaged drag formulation does not require the `localdrag`
+preprocessing: the solver can compute the drag prefactors directly from the
+`.pgm` height map. Per cell it evaluates the diagonal entries of the
+height-averaged F tensor,
+
+$$\lambda_i = \tfrac{1}{2}\left(2 + \lVert\nabla h\rVert + (\partial h/\partial x_i)^2\right),$$
+
+using central differences (second-order one-sided stencils at the inlet and
+outlet, solid walls beyond the lateral domain boundaries). To use it, set in
+the input file:
+
+```ini
+[Grid]
+PreFactorDragFileX = noFile
+PreFactorDragFileY = noFile
+
+[Problem]
+HeightAveragedDrag = true
+```
+
+A given `PreFactorDragFileX/Y` always takes precedence over the in-solver
+computation, per direction, so lambda files from `localdrag` (e.g. for the
+`stokes`, `brinkman`, or `analytical_brinkman` formulations) can still be
+supplied as before. With `HeightAveragedDrag = false` (the default) the
+behavior is unchanged.
 
 
 ## How to cite
