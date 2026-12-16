@@ -19,6 +19,7 @@
 
 #include <config.h>
 
+#include <cmath>
 #include <ctime>
 #include <iostream>
 
@@ -43,7 +44,8 @@
 #include <dumux/multidomain/traits.hh>
 #include <dumux/multidomain/newtonsolver.hh>
 
-#include <dumux/freeflow/navierstokes/velocityoutput.hh>
+#include <dumux/freeflow/navierstokes/velocityoutput.hh> // dumux 3.10; on master/3.11+ use:
+// #include <dumux/freeflow/navierstokes/momentum/velocityoutput.hh>
 #include <dumux/freeflow/navierstokes/fluxoveraxisalignedsurface.hh>
 
 #include "properties.hh"
@@ -60,23 +62,97 @@ void prepareGridWithPrefactor(
                 std::vector<double>& preFactorDragPressure_x,
                 std::vector<double>& preFactorDragPressure_y)
 {
-    auto maxValue = max_element(std::begin(grayScaleImage), std::end(grayScaleImage));
-    std::cout << "maximum value of GeometryFile is : " << *maxValue << std::endl;
-    unsigned int j = 0;
+    // normalize by the maxval declared in the pgm header: the maximum
+    // value present in the image would rescale all heights whenever no
+    // pixel reaches the full domain height
+    const auto maxValue = grayScaleImage.header().maxValue;
+    std::cout << "maximum gray value of GeometryFile is : " << maxValue << std::endl;
+
+    // compact the prefactor vectors to fluid cells in a single pass
+    unsigned int numFluid = 0;
     for(unsigned int i = 0; i < grayScaleImage.size(); i++) {
         if(grayScaleImage[i] != 0 )
         {
-            dataHeight.push_back(( 1.*(grayScaleImage[i]) / *maxValue)*maxHeight);
+            dataHeight.push_back(( 1.*(grayScaleImage[i]) / maxValue)*maxHeight);
             dataGrid.push_back(1);
+            preFactorDrag_x[numFluid] = preFactorDrag_x[i];
+            preFactorDrag_y[numFluid] = preFactorDrag_y[i];
+            preFactorDragPressure_x[numFluid] = preFactorDragPressure_x[i];
+            preFactorDragPressure_y[numFluid] = preFactorDragPressure_y[i];
+            numFluid++;
         }
         else
-        {
-            preFactorDrag_x.erase(preFactorDrag_x.begin() + i-j);
-            preFactorDrag_y.erase(preFactorDrag_y.begin() + i-j);
-            preFactorDragPressure_x.erase(preFactorDragPressure_x.begin() + i-j);
-            preFactorDragPressure_y.erase(preFactorDragPressure_y.begin() + i-j);
             dataGrid.push_back(0);
-            j++;
+    }
+    preFactorDrag_x.resize(numFluid);
+    preFactorDrag_y.resize(numFluid);
+    preFactorDragPressure_x.resize(numFluid);
+    preFactorDragPressure_y.resize(numFluid);
+}
+
+
+// Computes the height-averaged drag prefactors from the height map on the
+// full raster (solid cells included), so no lambda files are required:
+// lambda_i = 0.5*(2 + |grad h| + (dh/dx_i)^2), the diagonal entries of the
+// height-averaged F tensor. Rows beyond the first/last raster row are treated
+// as solid side walls (h = 0), matching the frame convention of the localdrag
+// preprocessing; the inlet/outlet columns use second-order one-sided stencils.
+void computeHeightAveragedPrefactors(
+                const Dumux::Detail::RasterImageData::Result<std::size_t>& grayScaleImage,
+                double maxHeight,
+                std::size_t cellsX,
+                std::size_t cellsY,
+                double dx,
+                double dy,
+                std::vector<double>& preFactorDrag_x,
+                std::vector<double>& preFactorDrag_y)
+{
+    if (cellsX < 3)
+        DUNE_THROW(Dune::InvalidStateException, "HeightAveragedDrag needs at least 3 cells in x direction");
+
+    // normalize by the header maxval, consistent with prepareGridWithPrefactor
+    const auto maxValue = grayScaleImage.header().maxValue;
+
+    std::vector<double> h(grayScaleImage.size(), 0.0);
+    for (std::size_t i = 0; i < grayScaleImage.size(); ++i)
+    {
+        h[i] = (1.*grayScaleImage[i] / maxValue)*maxHeight;
+        // heights stem from a voxelized geometry but are quantized by the
+        // image gray levels; round to integer multiples of the voxel size
+        // (as the localdrag preprocessing does) before taking gradients
+        h[i] = std::round(h[i]/dx)*dx;
+    }
+
+    const auto at = [&](std::size_t row, std::size_t col) { return h[row*cellsX + col]; };
+
+    for (std::size_t row = 0; row < cellsY; ++row)
+    {
+        for (std::size_t col = 0; col < cellsX; ++col)
+        {
+            const std::size_t i = row*cellsX + col;
+            if (grayScaleImage[i] == 0)
+            {
+                // solid cell, value is erased in prepareGridWithPrefactor
+                preFactorDrag_x[i] = 1.0;
+                preFactorDrag_y[i] = 1.0;
+                continue;
+            }
+
+            double gradX = 0.0;
+            if (col == 0)
+                gradX = (-3.0*at(row, 0) + 4.0*at(row, 1) - at(row, 2)) / (2.0*dx);
+            else if (col == cellsX - 1)
+                gradX = (3.0*at(row, col) - 4.0*at(row, col-1) + at(row, col-2)) / (2.0*dx);
+            else
+                gradX = (at(row, col+1) - at(row, col-1)) / (2.0*dx);
+
+            const double hSouth = (row == 0) ? 0.0 : at(row-1, col);
+            const double hNorth = (row == cellsY - 1) ? 0.0 : at(row+1, col);
+            const double gradY = (hNorth - hSouth) / (2.0*dy);
+
+            const double gradNorm = std::sqrt(gradX*gradX + gradY*gradY);
+            preFactorDrag_x[i] = 0.5*(2.0 + gradNorm + gradX*gradX);
+            preFactorDrag_y[i] = 0.5*(2.0 + gradNorm + gradY*gradY);
         }
     }
 }
@@ -140,6 +216,7 @@ int main(int argc, char** argv)
     const auto cells = getParam<std::vector<double>>("Grid.Cells");
     const auto maxHeight = getParam<double>("Problem.Height");
     const auto writeVtu = getParam<bool>("Vtk.WriteVtuData");
+    const auto heightAveragedDrag = getParam<bool>("Problem.HeightAveragedDrag", false);
 
     std::vector<double> pixelRes;
     pixelRes.push_back(upperRight[0]/cells[0]);
@@ -175,7 +252,29 @@ int main(int argc, char** argv)
         preFactorDrag_y = readFileToContainer<std::vector<double>>(preFactorDrag_yFile);
     }
     else
-        std::cout << " NO prefactor File is given for preFactorDrag_xFile" << std::endl;
+        std::cout << " NO prefactor File is given for preFactorDrag_yFile" << std::endl;
+
+    // Compute height-averaged drag prefactors from the height map. A a given
+    // prefactor file takes precedence over the computed values per direction
+    if(heightAveragedDrag && (preFactorDrag_xFile.compare("noFile") == 0 || preFactorDrag_yFile.compare("noFile") == 0))
+    {
+        std::vector<double> heightAveraged_x(grayScaleImage.size(), 1);
+        std::vector<double> heightAveraged_y(grayScaleImage.size(), 1);
+        computeHeightAveragedPrefactors(grayScaleImage, maxHeight,
+                                        static_cast<std::size_t>(cells[0]), static_cast<std::size_t>(cells[1]),
+                                        pixelRes[0], pixelRes[1],
+                                        heightAveraged_x, heightAveraged_y);
+        if(preFactorDrag_xFile.compare("noFile") == 0)
+        {
+            std::cout << "preFactorDrag_x is computed from the height map (height averaged)" << std::endl;
+            preFactorDrag_x = std::move(heightAveraged_x);
+        }
+        if(preFactorDrag_yFile.compare("noFile") == 0)
+        {
+            std::cout << "preFactorDrag_y is computed from the height map (height averaged)" << std::endl;
+            preFactorDrag_y = std::move(heightAveraged_y);
+        }
+    }
 
     // Same for pressure grid
     if(preFactorDragPressure_xFile.compare("noFile") != 0)
@@ -191,7 +290,7 @@ int main(int argc, char** argv)
         preFactorDragPressure_y = readFileToContainer<std::vector<double>>(preFactorDragPressure_yFile);
     }
     else
-        std::cout << " NO prefactor File is given for preFactorDragPressure_xFile" << std::endl;
+        std::cout << " NO prefactor File is given for preFactorDragPressure_yFile" << std::endl;
 
 
     prepareGridWithPrefactor(grayScaleImage, maxHeight, dataGrid, dataHeight, 
@@ -286,7 +385,7 @@ int main(int argc, char** argv)
 
     vtkWriter.addField(dataHeight, "relheight");
     
-    if(preFactorDrag_xFile.compare("noFile") != 0 && preFactorDrag_yFile.compare("noFile") != 0)
+    if((preFactorDrag_xFile.compare("noFile") != 0 && preFactorDrag_yFile.compare("noFile") != 0) || heightAveragedDrag)
     {
         vtkWriter.addField(preFactorDrag_x, "preFactorDrag_x");
         vtkWriter.addField(preFactorDrag_y, "preFactorDrag_y");

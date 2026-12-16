@@ -14,10 +14,11 @@ Name = <name>
 DeltaP = <deltaP> # [Pa] Pressure difference between inlet and outlet  
 pRef = 0          # [Pa] Reference pressure at the outlet
 EnableGravity = false
-Height = <height> # [m]              # 
+Height = <height> # [m]              #
 PseudoWallFractionFactor = 12        # 8 for v_max, 12 for v_average
 AddPressureCorrection = <govEquation>         # true -> brinkman, false -> stokes
-AddPressureLambda = <addPressureLambda>       
+AddPressureLambda = <addPressureLambda>
+HeightAveragedDrag = <heightAveragedDrag>     # compute drag prefactors from the height map, no lambda files
 
 [SpatialParams]
 PreExtrusionFactor = 1    # 0.666666667 for v_max, 1 for v_average
